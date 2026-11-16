@@ -1,0 +1,19 @@
+@import "tailwindcss";
+@theme { --font-sans: system-ui, sans-serif; }
+@layer base {
+  body { @apply bg-stone-50 text-stone-800 antialiased; }
+  h1 { @apply mb-4 text-3xl font-semibold tracking-tight; }
+  h2 { @apply mb-3 text-lg font-semibold; }
+  p { @apply leading-relaxed text-stone-600; }
+  a { @apply text-emerald-800 underline-offset-4 hover:underline; }
+  button { @apply rounded-lg bg-emerald-800 px-5 py-3 font-medium text-white disabled:cursor-not-allowed disabled:opacity-40; }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { @apply outline-2 outline-offset-4 outline-emerald-700; }
+  select, input[type=file] { @apply max-w-full rounded-lg border border-stone-300 bg-white p-3; }
+  pre { @apply overflow-auto whitespace-pre-wrap break-words rounded-lg bg-stone-100 p-4 text-xs leading-6; }
+  label { @apply text-sm font-medium; }
+}
+@layer components {
+  .card { @apply block rounded-2xl border border-stone-200 bg-white p-6 shadow-sm; }
+  .brand { @apply text-xl font-bold tracking-tight no-underline; }
+  .eyebrow { @apply mb-3 text-xs font-semibold tracking-widest text-emerald-800; }
+}
