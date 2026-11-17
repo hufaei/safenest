@@ -4,6 +4,8 @@ import { inspectPhoto, prepareDevice } from './device';
 import { preparePhoto } from './image';
 import { ROOM_TYPES, type RoomType } from './contracts';
 import AppCheckPanel from './AppCheckPanel';
+import LocalFailureDetails from './LocalFailureDetails';
+import { localDiagnostic, type LocalDiagnostic } from './local-diagnostics';
 
 type Result = Awaited<ReturnType<typeof inspectPhoto>>;
 export default function LocalProbe() {
@@ -14,20 +16,21 @@ export default function LocalProbe() {
   const [authorized, setAuthorized] = useState(false);
   const [result, setResult] = useState<Result>();
   const [synthetic, setSynthetic] = useState(true);
+  const [diagnostic, setDiagnostic] = useState<LocalDiagnostic>();
   const busy = useRef(false);
 
   async function prepare() {
     if (busy.current) return;
-    busy.current = true; setState('preparing'); setProgress(undefined); setResult(undefined); setPhoto(undefined);
+    busy.current = true; setState('preparing'); setProgress(undefined); setResult(undefined); setPhoto(undefined); setDiagnostic(undefined);
     try { setResult(await prepareDevice(setProgress)); setSynthetic(true); setState('ready'); }
-    catch { setState('failed'); }
+    catch (error) { setDiagnostic(localDiagnostic(error, 'PREPARATION')); setState('failed'); }
     finally { busy.current = false; }
   }
   async function run() {
     if (busy.current || !photo || !authorized || state !== 'ready') return;
-    busy.current = true; setState('running'); setResult(undefined);
+    busy.current = true; setState('running'); setResult(undefined); setDiagnostic(undefined);
     try { setResult(await inspectPhoto(photo.dataUrl, room)); setSynthetic(false); setState('ready'); }
-    catch { setState('failed'); }
+    catch (error) { setDiagnostic(localDiagnostic(error, 'PHOTO')); setState('failed'); }
     finally { busy.current = false; }
   }
   return <>
@@ -40,6 +43,7 @@ export default function LocalProbe() {
       </div>
       {progress !== undefined && <p className="mt-4">SDK download progress: {Math.round(progress * 100)}%</p>}
       <p className="mt-4 text-sm">Needs supported desktop Chrome with English image input. A successful preparation Promise alone is not accepted as readiness.</p>
+      <LocalFailureDetails diagnostic={diagnostic} />
     </section>
     <section className="card mt-6 space-y-5">
       <h2>Authorized bathroom or hallway photo</h2>

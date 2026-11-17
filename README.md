@@ -2,9 +2,11 @@
 
 SafeNest is an English web app in development for families supporting older adults and adults with limited mobility. The intended flow is local photo review, a cloud plan from confirmed generic hazards, then family collaboration. See the [product design](docs/项目设计.md).
 
-Only the private **P0 integration lab** is implemented. P0 is closed with a bounded v1 contract, reviewed bathroom/hallway samples, one Spark free cloud plan, and server rejection of missing/invalid App Check tokens. The author accepted skipping fresh offline evidence after the model switch. Sample review found factual errors and omissions; model findings require human review and are not a safety assessment. P1 has not started. The [P0 evidence record](docs/P0验证记录.md) records the checks, limits and accepted exception.
+The private **P1 local photo review** is implemented at `/check.html`, alongside the P0 integration lab. It supports up to four independent bathroom/hallway rooms, one photo per room, human review, manual additions and a local summary. Engineering checks and an independent agent first-use simulation are complete. Real checks have both succeeded and failed; the simulation’s first check and retry failed, while preserving manual work. Model output stability and real-human first use remain open acceptance items. See the [P1 validation record](docs/P1验证记录.md) for sample errors, recovery evidence and limits. Planning and family sharing are not implemented in this flow.
 
-## Run the private lab
+P0 is closed with a bounded v1 contract, reviewed bathroom/hallway samples, one Spark free cloud plan, and server rejection of missing/invalid App Check tokens. The author accepted skipping fresh offline evidence after the model switch. Sample review found factual errors and omissions; model findings require human review and are not a safety assessment. The [P0 evidence record](docs/P0验证记录.md) records those historical checks, limits and accepted exception.
+
+## Run the private preview
 
 Use Node **24.12.0** (pinned in `.nvmrc`); the installed Firebase AI package requires Node 24.12.0 or newer. With nvm installed:
 
@@ -23,7 +25,8 @@ npm run dev
 
 Open [the lab on localhost](http://127.0.0.1:5173/). Use the same origin and Chrome profile throughout manual testing. This workflow uses no Firebase/gcloud CLI identity or default project.
 
-- `/local.html`: user-triggered SDK preparation, a synthetic image probe, then authorized JPEG/PNG input. Every inference uses Firebase AI Logic `ONLY_ON_DEVICE`; the document's CSP blocks cloud model connections.
+- `/check.html`: start a room check, wait for local preparation, add a photo or example, then review with **Keep / Not relevant / Check later**. Add a missed item, check another room or view the local summary. Work lives in this tab and may be lost on reload or leaving. The input stays locked until the same SDK path passes its synthetic image probe; this document has its own CSP blocking cloud model connections.
+- `/local.html`: the preserved P0 probe: user-triggered SDK preparation, a synthetic image probe, then authorized JPEG/PNG input. Every inference uses Firebase AI Logic `ONLY_ON_DEVICE`; the document's CSP blocks cloud model connections.
 - `/cloud.html`: manually confirmed generic enum input, exact dynamic payload preview and one explicit `ONLY_IN_CLOUD` plan request. There is no photo input or automatic model retry.
 
 The debug provider runs only on the private Vite development server on `localhost` or `127.0.0.1`. You can generate a debug token yourself through **Security → App Check → Apps → Manage debug tokens** and save it once in ignored `.env.development.local`:
@@ -36,7 +39,7 @@ This is a non-`VITE_` variable. Vite supplies it only to private development cod
 
 **Check App Check token** displays only the check time and token expiry, or a safe error code/HTTP status; a successful check may reuse a cached token. Auto refresh is deliberately disabled for this controlled P0 run. Both lab documents allow the SDK's exact App Check exchange origin, `content-firebaseappcheck.googleapis.com`; the local page continues to block cloud model origins.
 
-End users will not enter development tokens. Before release, P4 must configure the production reCAPTCHA Enterprise provider, which obtains App Check credentials automatically. It supports Spark; the no-billing Essentials allowance is 10,000 assessments per organization per calendar month, shared across accounts/sites. Beyond that allowance, a no-billing project returns quota errors rather than charging. See [Firebase setup](https://firebase.google.com/docs/app-check/web/recaptcha-enterprise-provider) and [billing rules](https://docs.cloud.google.com/recaptcha/docs/billing-information). This production configuration has not been performed.
+The product flow does not ask end users to enter development tokens; the developer still needs the private configuration above. Before release, P4 must configure the production reCAPTCHA Enterprise provider, which obtains App Check credentials automatically. It supports Spark; the no-billing Essentials allowance is 10,000 assessments per organization per calendar month, shared across accounts/sites. Beyond that allowance, a no-billing project returns quota errors rather than charging. See [Firebase setup](https://firebase.google.com/docs/app-check/web/recaptcha-enterprise-provider) and [billing rules](https://docs.cloud.google.com/recaptcha/docs/billing-information). This production configuration has not been performed.
 
 The page must remain loaded for offline trials. Preparation, page reload, offline cold start and cloud planning are outside the offline promise. A token check alone does not prove server enforcement. The [P0 record](docs/P0验证记录.md) documents the completed server checks and the author's accepted exception for fresh offline evidence.
 
@@ -70,8 +73,13 @@ The stack is Vite, React, TypeScript, Tailwind and Firebase AI Logic. Direct ver
 
 - [contracts.ts](src/contracts.ts): trial schemas, strict runtime validation, fresh cloud projection and source checks; no React/Firebase imports.
 - [device.ts](src/device.ts), [image.ts](src/image.ts): local SDK boundary and bounded JPEG preprocessing.
+- [local-check.ts](src/local-check.ts): P1 room/review state, one-at-a-time inference, stale-response protection and photo URL lifecycle; no React or Firebase imports.
+- [LocalCheck.tsx](src/LocalCheck.tsx): P1 photo review and local summary. Failed rechecks preserve the previous review; a successful recheck replaces model suggestions for fresh review and retains manual items. Valid replacements require confirmation before discarding that room's review.
+- [local-diagnostics.ts](src/local-diagnostics.ts): fixed local failure codes, known field positions and bounded counters. In private development, expand **Development preview: latest failed attempt** to distinguish browser preparation, the synthetic probe and the photo check. Diagnostics exclude raw responses and exception messages; production builds hide these details.
 - [cloud.ts](src/cloud.ts): fixed cloud model and structured plan boundary.
-- Probe components: local workflow state and lab UI; no Auth, Firestore, Storage, backend or deployment integration.
+- Probe components: preserved P0 lab UI; no Auth, Firestore, Storage, backend or deployment integration.
+
+The two user-approved public-domain example photos are bundled as static assets, with [author, source and license records](public/examples/ATTRIBUTION.md). They use the same preprocessing and live inference path as selected photos; there are no preset findings. This public-example exception does not authorize storing private photos, observations, old evidence or credentials in the repository. Manual additions use the existing categories and are marked as user-added; they do not invent model evidence or certainty. The six-item limit applies to each model response and each future cloud request, not the total local review. Cloud selection will happen in P2, with a separate explicit preview and confirmation.
 
 The **P0 v1 contract** retains six hazard categories and bounded local/cloud outputs. `POSSIBLE_SLIP`, `POOR_LIGHTING` and `SUPPORT_CHECK` require `NEEDS_CHECK`; contradictory certainty is rejected, never rewritten. `VISIBLE` describes an apparent feature, not a confirmed hazard. Steps and level changes are outside the automatic categories, and empty findings do not mean the room is safe. The [P0 record](docs/P0验证记录.md#p0-v1-数据协议与资源上限) explains the frozen engineering limits and sample review. These limits bound accepted data; the two samples do not establish model accuracy or capacity at every limit. Real household photographs and observation text must not be copied into evidence files; this trial retains screenshots of the reusable public-domain samples only.
 
