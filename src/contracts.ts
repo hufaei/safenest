@@ -1,3 +1,5 @@
+import { LocalResultError, type LocalIssue } from './local-diagnostics';
+
 // P0 v1 contract. Bounds limit accepted data; model observations still require human review.
 export const HAZARD_CODES = ['RUG_TRIP', 'CABLE_TRIP', 'BLOCKED_PATH', 'POSSIBLE_SLIP', 'POOR_LIGHTING', 'SUPPORT_CHECK'] as const;
 export const ROOM_TYPES = ['BATHROOM', 'HALLWAY'] as const;
@@ -71,19 +73,52 @@ export function cloudInput(value: unknown): CloudPlanInput {
 }
 
 export function parseLocalResult(text: string): LocalResult {
-  const root = json(text);
-  keys(root, ['schemaVersion', 'observations', 'limitations']);
-  check(root.schemaVersion === 1);
-  const observations = list(root.observations, 6).map(item => {
-    const o = object(item);
-    keys(o, ['hazardCode', 'evidence', 'certainty']);
-    const hazardCode = oneOf(o.hazardCode, HAZARD_CODES);
-    const certainty = oneOf(o.certainty, ['VISIBLE', 'NEEDS_CHECK'] as const);
+  function valid(ok: unknown, rule: LocalIssue['rule'], path: string, actual?: number, limit?: number): asserts ok {
+    if (!ok) throw new LocalResultError({ stage: 'VALIDATION', rule, path, actual, limit });
+  }
+  function localObject(value: unknown, path: string): Record<string, unknown> {
+    valid(value !== null && typeof value === 'object' && !Array.isArray(value), 'OBJECT', path);
+    return value as Record<string, unknown>;
+  }
+  function localKeys(value: Record<string, unknown>, expected: string[], path: string) {
+    valid(Object.keys(value).length === expected.length && expected.every(key => Object.hasOwn(value, key)), 'KEYS', path);
+  }
+  function localList(value: unknown, max: number, path: string): unknown[] {
+    valid(Array.isArray(value), 'ARRAY', path);
+    valid(value.length <= max, 'ARRAY_COUNT', path, value.length, max);
+    return value;
+  }
+  function localString(value: unknown, max: number, path: string): string {
+    valid(typeof value === 'string', 'STRING', path);
+    valid(value.trim().length > 0, 'NONBLANK', path);
+    valid(value.length <= max, 'TEXT_LENGTH', path, value.length, max);
+    return value;
+  }
+  function localEnum<T extends string>(value: unknown, values: readonly T[], path: string): T {
+    valid(typeof value === 'string' && values.includes(value as T), 'ENUM', path);
+    return value as T;
+  }
+  valid(typeof text === 'string', 'STRING', '$');
+  valid(text.length <= 6000, 'RAW_LENGTH', '$', text.length, 6000);
+  let value: unknown;
+  try { value = JSON.parse(text); }
+  catch { throw new LocalResultError({ stage: 'JSON_PARSE', rule: 'JSON_SYNTAX', path: '$' }); }
+  const root = localObject(value, '$');
+  localKeys(root, ['schemaVersion', 'observations', 'limitations'], '$');
+  valid(root.schemaVersion === 1, 'SCHEMA_VERSION', '$.schemaVersion');
+  const observations = localList(root.observations, 6, '$.observations').map((item, i) => {
+    const path = `$.observations[${i}]`;
+    const o = localObject(item, path);
+    localKeys(o, ['hazardCode', 'evidence', 'certainty'], path);
+    const hazardCode = localEnum(o.hazardCode, HAZARD_CODES, `${path}.hazardCode`);
+    const certainty = localEnum(o.certainty, ['VISIBLE', 'NEEDS_CHECK'] as const, `${path}.certainty`);
     // Appearance cannot establish friction, usable illumination or support strength.
-    check(certainty === 'NEEDS_CHECK' || !['POSSIBLE_SLIP', 'POOR_LIGHTING', 'SUPPORT_CHECK'].includes(hazardCode));
-    return { hazardCode, evidence: string(o.evidence, 160), certainty };
+    valid(certainty === 'NEEDS_CHECK' || !['POSSIBLE_SLIP', 'POOR_LIGHTING', 'SUPPORT_CHECK'].includes(hazardCode),
+      'CATEGORY_CERTAINTY', `${path}.certainty`);
+    return { hazardCode, evidence: localString(o.evidence, 160, `${path}.evidence`), certainty };
   });
-  return { schemaVersion: 1, observations, limitations: list(root.limitations, 3).map(item => string(item, 120)) };
+  return { schemaVersion: 1, observations,
+    limitations: localList(root.limitations, 3, '$.limitations').map((item, i) => localString(item, 120, `$.limitations[${i}]`)) };
 }
 
 export function requireSource(actual: unknown, expected: 'on_device' | 'in_cloud'): 'on_device' | 'in_cloud' {
@@ -118,10 +153,14 @@ export const LOCAL_SCHEMA = {
     schemaVersion: { type: 'integer', const: 1 },
     observations: { type: 'array', maxItems: 6, items: {
       type: 'object', additionalProperties: false, required: ['hazardCode', 'evidence', 'certainty'],
-      properties: { hazardCode: { type: 'string', enum: HAZARD_CODES }, evidence: textSchema(160),
+      properties: { hazardCode: { type: 'string', enum: HAZARD_CODES }, evidence: { ...textSchema(160), pattern: '\\S' },
         certainty: { type: 'string', enum: ['VISIBLE', 'NEEDS_CHECK'] } },
+      anyOf: [
+        { properties: { hazardCode: { enum: ['RUG_TRIP', 'CABLE_TRIP', 'BLOCKED_PATH'] }, certainty: { enum: ['VISIBLE', 'NEEDS_CHECK'] } } },
+        { properties: { hazardCode: { enum: ['POSSIBLE_SLIP', 'POOR_LIGHTING', 'SUPPORT_CHECK'] }, certainty: { const: 'NEEDS_CHECK' } } },
+      ],
     } },
-    limitations: { type: 'array', maxItems: 3, items: textSchema(120) },
+    limitations: { type: 'array', maxItems: 3, items: { ...textSchema(120), pattern: '\\S' } },
   },
 };
 export const PLAN_SCHEMA = {

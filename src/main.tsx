@@ -4,9 +4,11 @@ import './style.css';
 
 const LocalProbe = lazy(() => import('./LocalProbe'));
 const CloudProbe = lazy(() => import('./CloudProbe'));
+const LocalCheck = lazy(() => import('./LocalCheck'));
 
 function App() {
   const path = location.pathname;
+  if (path === '/check.html') return <Suspense fallback={<main className="p-8">Loading SafeNest…</main>}><LocalCheck /></Suspense>;
   return <main className="mx-auto max-w-4xl px-6 py-12">
     <header className="mb-10 flex flex-wrap items-center justify-between gap-4">
       <a className="brand" href="/">SafeNest <span className="text-sm font-normal">P0 integration lab</span></a>
@@ -16,6 +18,7 @@ function App() {
       {path === '/local.html' ? <LocalProbe /> : path === '/cloud.html' ? <CloudProbe /> : <>
         <p className="eyebrow">PRIVATE DEVELOPMENT · P0</p><h1>Verify the boundaries first.</h1>
         <p>This lab tests Firebase AI Logic on this machine. It is not the completed SafeNest app.</p>
+        <a className="card mt-8" href="/check.html"><h2>Start a room check</h2><p>Try the P1 local photo review. Your work stays in this tab.</p></a>
         <div className="mt-8 grid gap-5 sm:grid-cols-2">
           <a className="card" href="/local.html"><h2>Local image probe</h2><p>Prepare the model, pass a synthetic image probe, then inspect an authorized bathroom or hallway photo.</p></a>
           <a className="card" href="/cloud.html"><h2>Cloud enum probe</h2><p>Preview a small generic hazard payload and test App Check before one cloud planning call.</p></a>
