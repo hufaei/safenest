@@ -1,27 +1,23 @@
 import { useEffect, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from 'react';
+import { boardEnabled, boardUrl } from './board-links';
+import { recentBoardId, useBoardPublication } from './board-publish';
 import { HAZARD_CODES, type HazardCode, type RoomType } from './contracts';
 import { inspectPhoto, isDeviceSupported, prepareDevice } from './device';
 import { preparePhoto } from './image';
 import { createImprovementPlanStore } from './improvement-plan';
 import { createLocalCheckStore, type LocalCheckState, type LocalObservation, type LocalRoom, type ReviewStatus } from './local-check';
 import { requestCloudPlan } from './plan-transport';
+import HouseMark from './HouseMark';
 import ImprovementPlan from './ImprovementPlan';
 import LocalFailureDetails from './LocalFailureDetails';
+import { hazardTitles as titles } from './SharedTaskDetails';
 import './check.css';
 
-const titles: Record<HazardCode, string> = {
-  RUG_TRIP: 'Rug or mat to check', CABLE_TRIP: 'Cable in a walking area', BLOCKED_PATH: 'Blocked walking path',
-  POSSIBLE_SLIP: 'Check floor grip', POOR_LIGHTING: 'Check lighting', SUPPORT_CHECK: 'Check support',
-};
 const statusLabels: Record<ReviewStatus, string> = {
   PENDING: 'To review', CONFIRMED: 'Kept', REJECTED: 'Removed', NEEDS_CHECK: 'Check later',
 };
 const roomName = (room: LocalRoom, rooms: readonly LocalRoom[]) =>
   `${room.type === 'BATHROOM' ? 'Bathroom' : 'Hallway'} ${rooms.filter(r => r.type === room.type).findIndex(r => r.id === room.id) + 1}`;
-
-function HouseMark() {
-  return <svg width="26" height="28" viewBox="0 0 26 28" fill="none" aria-hidden="true"><path d="M3 12 13 3l10 9v12H3V12Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /><path d="m8 16 3 3 7-7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
-}
 
 function DeviceStatus({ state, retry, hasRoomRecovery }: { state: LocalCheckState; retry: () => void; hasRoomRecovery: boolean }) {
   const { device } = state;
@@ -68,6 +64,8 @@ export default function LocalCheck() {
     createObjectURL: file => URL.createObjectURL(file), revokeObjectURL: url => URL.revokeObjectURL(url),
   }));
   const [planner] = useState(() => createImprovementPlanStore(store, requestCloudPlan));
+  const publication = useBoardPublication();
+  const [lastBoard] = useState(() => boardEnabled ? recentBoardId() : undefined);
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [started, setStarted] = useState(false);
   const [activeId, setActiveId] = useState<string>();
@@ -161,6 +159,7 @@ export default function LocalCheck() {
         <div className="check-intro"><p className="check-eyebrow">A LITTLE CLARITY, ROOM BY ROOM</p><h1>Make room for<br /><em>safer everyday living.</em></h1>
           <p className="check-lead">Find things to address or check in a room photo. You decide what belongs on your list.</p>
           <div className="check-start-actions"><button onClick={() => begin(false)}>Start a room check <span aria-hidden="true">↗</span></button><button className="check-secondary" onClick={() => begin(true)}>Try an example</button></div>
+          {lastBoard && <p><a href={boardUrl(lastBoard)}>Check last Family Board publication</a></p>}
           <p className="check-small">For bathrooms and hallways · Supported desktop Chrome</p>
         </div>
         <div className="check-welcome-art" aria-hidden="true"><div className="check-paper"><span className="check-paper-label">YOUR ROOM CHECK</span><div className="check-house-drawing"><HouseMark /></div><div className="check-paper-row"><span>01</span> Add a room photo</div><div className="check-paper-row"><span>02</span> Review what stands out</div><div className="check-paper-row"><span>03</span> Keep what matters</div><div className="check-paper-footer">A starting point. Your judgment matters.</div></div></div>
@@ -181,7 +180,7 @@ export default function LocalCheck() {
               {r.lastCheck && !r.observations.length && <p>No suggestions from this check. This does not establish that the room is safe.</p>}
             </article>)}</div>
             <Panel><h2>Anything to keep in mind? <span className="check-optional">Optional</span></h2><p>These preferences stay local and help order actions of equal priority.</p><div className="check-needs">{(['NIGHT_WALKING', 'MOBILITY_AID'] as const).map(need => <label key={need}><input type="checkbox" checked={state.needs.includes(need)} onChange={event => store.setNeeds(event.target.checked ? [...state.needs, need] : state.needs.filter(n => n !== need))} />{need === 'NIGHT_WALKING' ? 'Moving around at night' : 'Using a walking aid'}</label>)}</div></Panel>
-            <ImprovementPlan planner={planner} rooms={state.rooms} titles={titles}
+            <ImprovementPlan planner={planner} publication={publication} rooms={state.rooms} titles={titles}
               enabled={import.meta.env.DEV && import.meta.env.VITE_P0_CLOUD_ENABLED === 'true'}
               roomLabel={id => {
                 const sourceRoom = state.rooms.find(candidate => candidate.id === id);

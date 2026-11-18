@@ -2,7 +2,7 @@
 
 SafeNest is an English web app in development for families supporting older adults and adults with limited mobility. The intended flow is local photo review, a cloud plan from confirmed generic hazards, then family collaboration. See the [product design](docs/项目设计.md).
 
-The private preview at `/check.html` supports **P1 local photo review** and **P2 improvement planning**. Review up to four bathroom or hallway rooms, then choose which kept items to use for a cloud plan. The plan and its read-only sharing preview live in the current tab. Publishing and collaboration are planned for P3. See the [P2 design](docs/开发设计.md#p2-改善计划).
+The private preview at `/check.html` supports **P1 local photo review**, **P2 improvement planning**, and an optional **P3 Family Board** backed by the local Firebase emulators. Review up to four bathroom or hallway rooms, then choose which kept items to use for a cloud plan. The draft lives in the current tab. Explicit publication copies the shared tasks to the board. See the [development design](docs/开发设计.md).
 
 Real local checks have both succeeded and failed. Model output stability and real-human first use remain open acceptance items. See the [P1 validation record](docs/P1验证记录.md) for sample errors, recovery evidence and limits.
 
@@ -45,6 +45,24 @@ The product flow does not ask end users to enter development tokens; the develop
 
 The page must remain loaded for offline trials. Preparation, page reload, offline cold start and cloud planning are outside the offline promise. A token check alone does not prove server enforcement. The [P0 record](docs/P0验证记录.md) documents the completed server checks and the author's accepted exception for fresh offline evidence.
 
+## Try Family Board locally
+
+Use Node 24.12.0 and Java 21 or newer. From the repository root, start the Auth and Firestore emulators:
+
+```sh
+npm run emulators:start
+```
+
+In a second terminal, start the private preview:
+
+```sh
+VITE_P3_EMULATOR=true npm run dev
+```
+
+Use the same loopback origin throughout. With a plan ready in `/check.html`, select **Preview what would be shared** and **Publish to Family Board**. After confirmation, select **Open Family Board** in the preview’s action area. On the board, select **Invite family** and **Copy invite link**. Open the invite in a separate browser profile to join and claim a task. Keep the stable board link and use the original profile to manage access. Clearing the original profile's site data can lose the creator's anonymous identity.
+
+The Family Board connects to `demo-safenest` on loopback. The emulators clear their test data when stopped. The P2 model setup above still governs manual plan generation. The automated Family Board test substitutes model responses and exercises actual localhost Auth and Firestore requests. Use that test to run the full workflow without a real Firebase project. See the [P3 design](docs/开发设计.md#p3-家属协同).
+
 ## Verify local changes
 
 Run from the repository root after `nvm use`:
@@ -58,6 +76,15 @@ npm run build
 ```
 
 Browser tests use the locally installed Google Chrome. They execute the real Firebase SDK with controlled browser model/service substitutes, synthetic images and blocked/intercepted outbound requests. They are **not** real Nano, free-tier or server-enforcement evidence. `test:sdk` downloads two versioned official gstatic SDK files into memory, verifies their hashes, then intercepts every evaluated SDK network fetch.
+
+Stop any running emulators before running the P3 gates. Each command starts its own local demo services:
+
+```sh
+npm run test:rules
+npm run test:board
+```
+
+`test:rules` exercises published data, authorization, retry and cleanup against the Firestore emulator. `test:board` exercises publication and collaboration in separate Chrome contexts. A real phone and a real Spark project remain separate acceptance checks.
 
 After manual cloud setup and enabling the local cloud gate, keep `npm run dev` running and execute:
 
@@ -79,6 +106,8 @@ The stack is Vite, React, TypeScript, Tailwind and Firebase AI Logic. Direct ver
 - [LocalCheck.tsx](src/LocalCheck.tsx): P1 photo review and local summary. Failed rechecks preserve the previous review; a successful recheck replaces model suggestions for fresh review and retains manual items. Valid replacements require confirmation before discarding that room's review.
 - [improvement-plan.ts](src/improvement-plan.ts): P2 confirmation, draft invalidation and local ranking. Inspection edits invalidate consent and drafts. Preference changes reorder equal-priority actions locally and close the sharing preview.
 - [plan-transport.ts](src/plan-transport.ts), [plan-frame.ts](src/plan-frame.ts): the review document blocks direct cloud model connections via CSP. A dedicated same-origin frame receives the confirmed enum payload after validation and handles the cloud call.
+- [board-contract.ts](src/board-contract.ts), [board-entry.tsx](src/board-entry.tsx): preview and publication share one bounded task projection. A separate same-origin document handles Auth and Firestore, so the photo review document keeps its existing network policy.
+- [board-repository.ts](src/board-repository.ts), [firestore.rules](firestore.rules): server-confirmed changes, generation-scoped access and resumable cleanup.
 - [local-diagnostics.ts](src/local-diagnostics.ts): fixed local failure codes, known field positions and bounded counters. In private development, expand **Development preview: latest failed attempt** to distinguish browser preparation, the synthetic probe and the photo check. Diagnostics exclude raw responses and exception messages; production builds hide these details.
 - [cloud.ts](src/cloud.ts): fixed cloud model and structured plan boundary.
 - Probe components: preserved P0 lab UI; no Auth, Firestore, Storage, backend or deployment integration.
@@ -87,4 +116,4 @@ The two user-approved public-domain example photos are bundled as static assets,
 
 The **P0 v1 contract** retains six hazard categories and bounded local/cloud outputs. `POSSIBLE_SLIP`, `POOR_LIGHTING` and `SUPPORT_CHECK` require `NEEDS_CHECK`; contradictory certainty is rejected, never rewritten. `VISIBLE` describes an apparent feature, not a confirmed hazard. Steps and level changes are outside the automatic categories, and empty findings do not mean the room is safe. The [P0 record](docs/P0验证记录.md#p0-v1-数据协议与资源上限) explains the frozen engineering limits and sample review. These limits bound accepted data; the two samples do not establish model accuracy or capacity at every limit. Real household photographs and observation text must not be copied into evidence files; this trial retains screenshots of the reusable public-domain samples only.
 
-Firebase 13.3.0 restricts its Node Firestore gRPC dependency to an older vulnerable range. A scoped npm override pins that dependency to patched `@grpc/grpc-js` 1.14.7; the installed Firebase AI Logic version remains unchanged. The current `npm audit` result is zero known vulnerabilities. See the [P0 record](docs/P0验证记录.md) for the original finding, fix and validation limits. Revisit the override when Firebase updates its dependency range; real Firestore workflows still require P3 verification.
+Firebase 13.3.0 restricts its Node Firestore gRPC dependency to an older vulnerable range. A scoped npm override pins that dependency to patched `@grpc/grpc-js` 1.14.7. The Firebase AI Logic version stays pinned. The P0 record contains the original finding and historical audit result. P3 exercised the override with the Firestore emulator. Firestore on a real Spark project remains to be verified. See the [P0 record](docs/P0验证记录.md).
