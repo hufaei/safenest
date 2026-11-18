@@ -1,0 +1,231 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function exactKeys(data, keys) {
+      return data.keys().hasAll(keys) && data.keys().hasOnly(keys);
+    }
+
+    function validToken(token) {
+      return token is string && token.matches('[A-Za-z0-9_-]{22}');
+    }
+
+    function actionText(text, max) {
+      // Match the whitespace set used by the shared-plan validator's String.trim().
+      return text is string && text.size() <= max && !text.matches('[\\s\\p{Z}\\x{000B}\\x{FEFF}]*');
+    }
+
+    function validSupplies(supplies) {
+      return supplies is list && supplies.size() <= 3
+        && (supplies.size() < 1 || actionText(supplies[0], 40))
+        && (supplies.size() < 2 || actionText(supplies[1], 40))
+        && (supplies.size() < 3 || actionText(supplies[2], 40));
+    }
+
+    function ownsId(boardId) {
+      return signedIn() && request.auth.uid.matches('[A-Za-z0-9]{1,128}')
+        && boardId.matches(request.auth.uid + '_[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}');
+    }
+
+    function boardPath(boardId) {
+      return /databases/$(database)/documents/boards/$(boardId);
+    }
+
+    function deletionPath(boardId) {
+      return /databases/$(database)/documents/boardDeletions/$(boardId);
+    }
+
+    function canFinishDeletion(board) {
+      return board != null && board.deletedAt is timestamp && request.time > board.deletedAt;
+    }
+
+    match /boardDeletions/{boardId} {
+      allow get: if ownsId(boardId);
+      allow create: if ownsId(boardId) && exactKeys(request.resource.data, ['deletedAt'])
+        && request.resource.data.deletedAt == request.time
+        && canFinishDeletion(get(boardPath(boardId)).data) && !existsAfter(boardPath(boardId));
+    }
+
+    match /boards/{boardId} {
+      function memberPath(uid) {
+        return /databases/$(database)/documents/boards/$(boardId)/members/$(uid);
+      }
+
+      function invitePath(token) {
+        return /databases/$(database)/documents/boards/$(boardId)/invites/$(token);
+      }
+
+      function taskPath(taskId) {
+        return /databases/$(database)/documents/boards/$(boardId)/tasks/$(taskId);
+      }
+
+      function isActive(parent) {
+        return parent != null && parent.deletedAt == null;
+      }
+
+      function belongsTo(data, parent) {
+        return data != null && parent != null && data.boardCreatedAt == parent.createdAt;
+      }
+
+      function isMember(uid, parent) {
+        return exists(memberPath(uid)) && belongsTo(get(memberPath(uid)).data, parent);
+      }
+
+      function taskAfterBelongsToNewBoard(taskId) {
+        return getAfter(taskPath(taskId)).data.boardCreatedAt == request.time;
+      }
+
+      function publishesAllTasks(count) {
+        return taskAfterBelongsToNewBoard('t1')
+          && (count < 2 || taskAfterBelongsToNewBoard('t2'))
+          && (count < 3 || taskAfterBelongsToNewBoard('t3'))
+          && (count < 4 || taskAfterBelongsToNewBoard('t4'))
+          && (count < 5 || taskAfterBelongsToNewBoard('t5'))
+          && (count < 6 || taskAfterBelongsToNewBoard('t6'));
+      }
+
+      function mayUseBoard(parent) {
+        return signedIn() && isActive(parent) && (ownsId(boardId) || isMember(request.auth.uid, parent));
+      }
+
+      function mayCleanChild(parent) {
+        return ownsId(boardId) && parent != null && !isActive(parent)
+          && (resource == null || belongsTo(resource.data, parent));
+      }
+
+      function validNewBoard(data) {
+        return exactKeys(data, ['ownerUid', 'createdAt', 'taskCount', 'deletedAt'])
+          && data.ownerUid == request.auth.uid && data.createdAt == request.time && data.deletedAt == null
+          && data.taskCount is int && data.taskCount >= 1 && data.taskCount <= 6
+          && publishesAllTasks(data.taskCount);
+      }
+
+      allow get: if ownsId(boardId) || mayUseBoard(resource.data);
+      allow create: if ownsId(boardId) && !exists(deletionPath(boardId)) && validNewBoard(request.resource.data);
+      allow update: if ownsId(boardId) && isActive(resource.data) && request.time >= resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deletedAt'])
+        && request.resource.data.deletedAt == request.time;
+      allow delete: if ownsId(boardId) && canFinishDeletion(resource.data) && !exists(deletionPath(boardId))
+        && getAfter(deletionPath(boardId)).data.deletedAt == request.time;
+
+      function redeemable(ticket, parent) {
+        return belongsTo(ticket, parent) && ticket.usedBy == null && ticket.usedAt == null
+          && ticket.revokedAt == null && ticket.createdAt <= request.time
+          && request.time < ticket.createdAt + duration.value(24, 'h');
+      }
+
+      match /members/{uid} {
+        function mayReadMember(parent) {
+          return belongsTo(resource.data, parent)
+            && (ownsId(boardId) || (signedIn() && request.auth.uid == uid && isActive(parent)));
+        }
+
+        function redeemsTicket(data, parent) {
+          let path = invitePath(data.inviteId);
+          let ticketAfter = getAfter(path).data;
+          return redeemable(get(path).data, parent) && ticketAfter.usedBy == uid && ticketAfter.usedAt == request.time;
+        }
+
+        function mayJoin(parent, data) {
+          return signedIn() && request.auth.uid == uid && !ownsId(boardId) && isActive(parent)
+            && !isMember(uid, parent)
+            && exactKeys(data, ['boardCreatedAt', 'inviteId', 'joinedAt'])
+            && belongsTo(data, parent) && data.joinedAt == request.time && validToken(data.inviteId)
+            && redeemsTicket(data, parent);
+        }
+
+        allow get: if mayReadMember(get(boardPath(boardId)).data);
+        allow list: if ownsId(boardId) && belongsTo(resource.data, get(boardPath(boardId)).data);
+        allow delete: if mayCleanChild(get(boardPath(boardId)).data)
+          || (ownsId(boardId) && belongsTo(resource.data, get(boardPath(boardId)).data));
+        allow create, update: if mayJoin(get(boardPath(boardId)).data, request.resource.data);
+      }
+
+      match /invites/{token} {
+        function mayIssue(parent, data) {
+          return ownsId(boardId) && isActive(parent) && validToken(token) && belongsTo(data, parent)
+            && exactKeys(data, ['boardCreatedAt', 'createdAt', 'revokedAt', 'usedBy', 'usedAt'])
+            && data.createdAt == request.time && data.revokedAt == null && data.usedBy == null && data.usedAt == null;
+        }
+
+        function mayRevoke(parent, data, changed) {
+          return ownsId(boardId) && isActive(parent) && belongsTo(resource.data, parent)
+            && resource.data.usedBy == null && resource.data.revokedAt == null
+            && changed.hasOnly(['revokedAt']) && data.revokedAt == request.time;
+        }
+
+        function joinsWithTicket(parent, uid) {
+          let membership = getAfter(memberPath(uid)).data;
+          return !isMember(uid, parent) && belongsTo(membership, parent)
+            && membership.inviteId == token && membership.joinedAt == request.time;
+        }
+
+        function mayConsume(parent, data, changed) {
+          return signedIn() && !ownsId(boardId) && isActive(parent) && redeemable(resource.data, parent)
+            && changed.hasOnly(['usedBy', 'usedAt'])
+            && data.usedBy == request.auth.uid && data.usedAt == request.time && joinsWithTicket(parent, request.auth.uid);
+        }
+
+        allow get, list: if ownsId(boardId) && belongsTo(resource.data, get(boardPath(boardId)).data);
+        allow create: if mayIssue(get(boardPath(boardId)).data, request.resource.data);
+        allow update: if mayRevoke(get(boardPath(boardId)).data, request.resource.data,
+            request.resource.data.diff(resource.data).affectedKeys())
+          || mayConsume(get(boardPath(boardId)).data, request.resource.data,
+            request.resource.data.diff(resource.data).affectedKeys());
+        allow delete: if mayCleanChild(get(boardPath(boardId)).data);
+      }
+
+      match /tasks/{taskId} {
+        function validSource(source) {
+          return source is map && exactKeys(source, ['roomRef', 'roomType', 'hazardCode'])
+            && source.roomRef is string && source.roomRef.matches('r[1-4]')
+            && source.roomType in ['BATHROOM', 'HALLWAY']
+            && source.hazardCode in ['RUG_TRIP', 'CABLE_TRIP', 'BLOCKED_PATH', 'POSSIBLE_SLIP', 'POOR_LIGHTING', 'SUPPORT_CHECK'];
+        }
+
+        function mayPublishTask(data, parentAfter) {
+          return ownsId(boardId) && isActive(parentAfter) && parentAfter.createdAt == request.time
+            && exactKeys(data, ['boardCreatedAt', 'sourceHazard', 'title', 'reason', 'priority', 'supplies',
+              'assistance', 'displayOrder', 'status', 'assigneeUid', 'updatedAt'])
+            && belongsTo(data, parentAfter) && data.updatedAt == request.time
+            && data.status == 'OPEN' && data.assigneeUid == null
+            && data.displayOrder is int && data.displayOrder >= 1 && data.displayOrder <= parentAfter.taskCount
+            && taskId == ['t1', 't2', 't3', 't4', 't5', 't6'][data.displayOrder - 1]
+            && data.priority is int && data.priority >= 1 && data.priority <= 3
+            && validSource(data.sourceHazard) && actionText(data.title, 180) && actionText(data.reason, 180)
+            && validSupplies(data.supplies) && data.assistance in ['SELF', 'PROFESSIONAL_CHECK']
+            && (data.sourceHazard.hazardCode != 'SUPPORT_CHECK' || data.assistance == 'PROFESSIONAL_CHECK');
+        }
+
+        function mayChangeTask(parent, before, after) {
+          return belongsTo(before, parent) && mayUseBoard(parent)
+            && after.diff(before).affectedKeys().hasOnly(['status', 'assigneeUid', 'updatedAt'])
+            && after.updatedAt == request.time
+            && ((before.status == 'OPEN' && after.status == 'CLAIMED' && after.assigneeUid == request.auth.uid)
+              || (before.status == 'CLAIMED' && before.assigneeUid == request.auth.uid
+                && after.status == 'DONE' && after.assigneeUid == request.auth.uid)
+              || (before.status == 'CLAIMED' && after.status == 'OPEN' && after.assigneeUid == null
+                && (before.assigneeUid == request.auth.uid || (ownsId(boardId) && !isMember(before.assigneeUid, parent)))));
+        }
+
+        function mayReadTask(parent) {
+          return belongsTo(resource.data, parent) && (ownsId(boardId) || mayUseBoard(parent));
+        }
+
+        function mayUpdateTask(before, after) {
+          return exists(boardPath(boardId))
+            ? mayChangeTask(get(boardPath(boardId)).data, before, after)
+            : mayPublishTask(after, getAfter(boardPath(boardId)).data);
+        }
+
+        allow get, list: if mayReadTask(get(boardPath(boardId)).data);
+        allow create: if !exists(boardPath(boardId)) && mayPublishTask(request.resource.data, getAfter(boardPath(boardId)).data);
+        allow update: if mayUpdateTask(resource.data, request.resource.data);
+        allow delete: if mayCleanChild(get(boardPath(boardId)).data);
+      }
+    }
+  }
+}

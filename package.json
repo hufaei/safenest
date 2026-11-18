@@ -11,6 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:browser": "playwright test",
+    "test:rules": "npx --yes firebase-tools@15.36.0 emulators:exec --project demo-safenest --only firestore \"node --test --test-concurrency=1 tests/firestore/*.test.mjs\"",
+    "test:board": "npx --yes firebase-tools@15.36.0 emulators:exec --project demo-safenest --only auth,firestore \"SAFENEST_TEST_BOARD=1 playwright test tests/family-board.spec.ts\"",
+    "emulators:start": "npx --yes firebase-tools@15.36.0 emulators:start --project demo-safenest --only auth,firestore",
     "test:sdk": "node --experimental-vm-modules scripts/probe-sdk-control-flow.cjs",
     "verify:enforcement": "node scripts/verify-enforcement.mjs",
     "build": "npm run typecheck && vite build",
@@ -27,6 +30,7 @@
     }
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
     "@playwright/test": "1.65.1",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "24.19.2",
