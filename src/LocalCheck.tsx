@@ -2,7 +2,10 @@ import { useEffect, useState, useSyncExternalStore, type ChangeEvent, type React
 import { HAZARD_CODES, type HazardCode, type RoomType } from './contracts';
 import { inspectPhoto, isDeviceSupported, prepareDevice } from './device';
 import { preparePhoto } from './image';
+import { createImprovementPlanStore } from './improvement-plan';
 import { createLocalCheckStore, type LocalCheckState, type LocalObservation, type LocalRoom, type ReviewStatus } from './local-check';
+import { requestCloudPlan } from './plan-transport';
+import ImprovementPlan from './ImprovementPlan';
 import LocalFailureDetails from './LocalFailureDetails';
 import './check.css';
 
@@ -64,6 +67,7 @@ export default function LocalCheck() {
     prepareDevice, inspectPhoto, preparePhoto, isSupported: isDeviceSupported,
     createObjectURL: file => URL.createObjectURL(file), revokeObjectURL: url => URL.revokeObjectURL(url),
   }));
+  const [planner] = useState(() => createImprovementPlanStore(store, requestCloudPlan));
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [started, setStarted] = useState(false);
   const [activeId, setActiveId] = useState<string>();
@@ -76,7 +80,7 @@ export default function LocalCheck() {
   const [removedOpen, setRemovedOpen] = useState(false);
   const room = state.rooms.find(r => r.id === activeId) ?? state.rooms[0];
 
-  useEffect(() => () => store.dispose(), [store]);
+  useEffect(() => () => { planner.dispose(); store.dispose(); }, [planner, store]);
   const hasWork = state.rooms.some(r => r.photo || r.observations.length);
   useEffect(() => {
     if (!hasWork) return;
@@ -97,6 +101,12 @@ export default function LocalCheck() {
   function addRoom() {
     const id = store.addRoom('BATHROOM');
     if (id) { setActiveId(id); setSummary(false); setExamples(false); }
+  }
+  function backToRooms(roomId?: string) {
+    planner.closePreview();
+    planner.closeSharingPreview();
+    if (roomId) setActiveId(roomId);
+    setSummary(false);
   }
   async function choosePhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]; event.target.value = '';
@@ -164,14 +174,20 @@ export default function LocalCheck() {
           {summary ? <>
             <p className="check-lead check-summary-lead">{keptCount ? `${keptCount} ${keptCount === 1 ? 'item' : 'items'} kept for attention or an on-site check.` : 'No items kept yet. You can return to any room to review or add an item.'} This is your local record, not a safety assessment.</p>
             {openReviewCounts && <p className="check-small mb-6">{openReviewCounts}. These items are awaiting your decision and are not counted as kept.</p>}
-            <div className="check-summary-grid">{state.rooms.map(r => <article className="check-panel" key={r.id}><div className="check-item-heading"><h2>{roomName(r, state.rooms)}</h2><button className="check-text-button" onClick={() => { setActiveId(r.id); setSummary(false); }}>Edit room</button></div>
+            <div className="check-summary-grid">{state.rooms.map(r => <article className="check-panel" key={r.id}><div className="check-item-heading"><h2>{roomName(r, state.rooms)}</h2><button className="check-text-button" onClick={() => backToRooms(r.id)}>Edit room</button></div>
               {!r.lastCheck && !r.checkError && <p className="check-small">{r.photo ? 'Photo not checked yet.' : 'No photo added yet.'}</p>}
               {r.checkError && <p className="check-small check-caution">{r.checkDiagnostic?.operation !== 'PHOTO' ? 'Preparation for the latest check failed.' : r.checkError === 'INVALID_LOCAL_RESULT' ? 'The latest photo result couldn’t be used.' : 'The latest photo check failed.'} Your photo and review work are kept.</p>}
               {r.observations.filter(o => o.review !== 'REJECTED').map(o => <div className="check-summary-item" key={o.id}><span>{titles[o.hazardCode]}</span><span className={`check-status status-${o.review.toLowerCase()}`}>{statusLabels[o.review]}</span></div>)}
               {r.lastCheck && !r.observations.length && <p>No suggestions from this check. This does not establish that the room is safe.</p>}
             </article>)}</div>
-            <Panel><h2>Anything to keep in mind? <span className="check-optional">Optional</span></h2><p>Keep these preferences here for a future plan. They stay local and do not change the photo findings.</p><div className="check-needs">{(['NIGHT_WALKING', 'MOBILITY_AID'] as const).map(need => <label key={need}><input type="checkbox" checked={state.needs.includes(need)} onChange={event => store.setNeeds(event.target.checked ? [...state.needs, need] : state.needs.filter(n => n !== need))} />{need === 'NIGHT_WALKING' ? 'Moving around at night' : 'Using a walking aid'}</label>)}</div></Panel>
-            <div className="check-summary-actions"><button className="check-secondary" onClick={() => setSummary(false)}>Back to rooms</button><button disabled={state.rooms.length >= 4} onClick={addRoom}>Add another room</button></div>
+            <Panel><h2>Anything to keep in mind? <span className="check-optional">Optional</span></h2><p>These preferences stay local and help order actions of equal priority.</p><div className="check-needs">{(['NIGHT_WALKING', 'MOBILITY_AID'] as const).map(need => <label key={need}><input type="checkbox" checked={state.needs.includes(need)} onChange={event => store.setNeeds(event.target.checked ? [...state.needs, need] : state.needs.filter(n => n !== need))} />{need === 'NIGHT_WALKING' ? 'Moving around at night' : 'Using a walking aid'}</label>)}</div></Panel>
+            <ImprovementPlan planner={planner} rooms={state.rooms} titles={titles}
+              enabled={import.meta.env.DEV && import.meta.env.VITE_P0_CLOUD_ENABLED === 'true'}
+              roomLabel={id => {
+                const sourceRoom = state.rooms.find(candidate => candidate.id === id);
+                return sourceRoom ? roomName(sourceRoom, state.rooms) : 'Room';
+              }} />
+            <div className="check-summary-actions"><button className="check-secondary" onClick={() => backToRooms()}>Back to rooms</button><button disabled={state.rooms.length >= 4} onClick={addRoom}>Add another room</button></div>
           </> : room && <>
             <div className="check-workspace">
               <div className="check-photo-column"><Panel>

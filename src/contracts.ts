@@ -121,9 +121,15 @@ export function parseLocalResult(text: string): LocalResult {
     limitations: localList(root.limitations, 3, '$.limitations').map((item, i) => localString(item, 120, `$.limitations[${i}]`)) };
 }
 
-export function requireSource(actual: unknown, expected: 'on_device' | 'in_cloud'): 'on_device' | 'in_cloud' {
+export function requireSource<Source extends 'on_device' | 'in_cloud'>(actual: unknown, expected: Source): Source {
   check(actual === expected);
   return expected;
+}
+
+function planText(value: unknown, max: number): string {
+  const text = string(value, max);
+  check(!/:\/\/|(?:^|[\s(<])\/\/\S|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/i.test(text));
+  return text;
 }
 
 export function parsePlan(text: string, untrustedInput: unknown): Plan {
@@ -137,10 +143,11 @@ export function parsePlan(text: string, untrustedInput: unknown): Plan {
     const source = input.hazards.find(h => h.ref === t.ref);
     check(source && source.roomType === t.roomType);
     check(t.priority === 1 || t.priority === 2 || t.priority === 3);
+    const assistance = oneOf(t.assistance, ['SELF', 'PROFESSIONAL_CHECK'] as const);
+    check(source.hazardCode !== 'SUPPORT_CHECK' || assistance === 'PROFESSIONAL_CHECK');
     return { ref: source.ref, roomType: source.roomType, priority: t.priority,
-      action: string(t.action, 180), reason: string(t.reason, 180),
-      supplies: list(t.supplies, 3).map(item => string(item, 40)),
-      assistance: oneOf(t.assistance, ['SELF', 'PROFESSIONAL_CHECK'] as const) };
+      action: planText(t.action, 180), reason: planText(t.reason, 180),
+      supplies: list(t.supplies, 3).map(item => planText(item, 40)), assistance };
   });
   check(tasks.length === input.hazards.length && new Set(tasks.map(t => t.ref)).size === tasks.length);
   return { schemaVersion: 1, tasks };

@@ -111,6 +111,19 @@
 .check-needs label { display: flex; align-items: center; gap: 9px; font-size: 13px; }
 .check-needs input { width: 17px; height: 17px; accent-color: #285540; }
 .check-summary-actions { display: flex; justify-content: space-between; margin-top: 26px; }
+.check-plan { margin-top: 14px; }
+.check-plan-choices { margin: 0 0 16px; padding: 0; border: 0; }
+.check-plan-choices legend { font-size: 14px; font-weight: 600; }
+.check-plan-choices label { display: flex; align-items: center; gap: 9px; min-height: 36px; font-size: 14px; }
+.check-plan-choices input { accent-color: #285540; }
+.check-plan-choice-note { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.check-plan-preview { margin: 14px 0; padding: 16px; border: 1px solid var(--line); border-radius: 8px; }
+.check-plan-preview ul { margin: 0 0 12px; padding-left: 21px; list-style: disc; font-size: 14px; }
+.check-plan-preview pre { overflow-x: auto; font-size: 12px; }
+.check-plan-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.check-plan-list { display: grid; gap: 10px; margin: 12px 0; padding: 0; list-style: none; }
+.check-plan-list .check-item { margin: 0; }
+.check-plan-list .check-item h3 { overflow-wrap: anywhere; }
 .check-footer { display: flex; justify-content: space-between; gap: 20px; margin-top: 50px; padding: 24px 0; border-top: 1px solid var(--line); }
 .check-footer p, .check-footer > span { font-size: 10px; color: #7f8a7c; }
 @media (hover: hover) { .check-app button:hover:not(:disabled) { background-color: #37664b; } .check-app .check-secondary:hover:not(:disabled), .check-app .check-text-button:hover:not(:disabled), .check-room-nav button:hover:not(:disabled), .check-review-actions button:hover:not(:disabled) { background-color: #e4ebdc; } }
