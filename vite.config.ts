@@ -15,5 +15,6 @@ export default defineConfig(({ command, mode, isPreview }) => ({
     local: fileURLToPath(new URL('./local.html', import.meta.url)),
     cloud: fileURLToPath(new URL('./cloud.html', import.meta.url)),
     check: fileURLToPath(new URL('./check.html', import.meta.url)),
+    planTransport: fileURLToPath(new URL('./plan-transport.html', import.meta.url)),
   } } },
 }));

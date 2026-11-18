@@ -17,10 +17,15 @@ export async function generateCloudPlan(untrustedInput: CloudPlanInput) {
   } satisfies HybridParams, { timeout: 60_000 });
   const started = performance.now();
   const result = await model.generateContent([
-    { type: 'text', text: 'Generate a short English home improvement plan from the following human-confirmed generic hazards. Return JSON only, schemaVersion 1, exactly one task for each ref and its unchanged roomType. Rank priority 1 (first), 2, or 3. Each task has action and reason at most 180 characters, supplies at most 3 generic categories of 40 characters each, and assistance SELF or PROFESSIONAL_CHECK. Do not invent facts, health risks, measurements, load ratings, prices, purchase links or cross-room tasks. For installation, electrical work or uncertain supports recommend on-site professional checking. These enums contain no photographs or private observations.' },
+    { type: 'text', text: 'Generate a short English home improvement plan from the generic items a person chose to address or check. '
+      + 'Compare the items across all rooms to assign relative priority 1 (first), 2, or 3. Explain the priority of each action in its reason. Ties are allowed. '
+      + 'Return JSON only, schemaVersion 1, exactly one task for each ref and its unchanged roomType. '
+      + 'Each task has action and reason at most 180 characters, supplies at most 3 generic categories of 40 characters each, and assistance SELF or PROFESSIONAL_CHECK. '
+      + 'SUPPORT_CHECK always requires PROFESSIONAL_CHECK and a recommendation for an on-site professional check. '
+      + 'Treat uncertain conditions as things to check on site. Recommend an on-site professional check for installation and electrical work. '
+      + 'Do not include links or invent facts, health risks, measurements, load ratings, prices or cross-room tasks.' },
     { type: 'text', text: JSON.stringify(input) },
   ]);
-  const actualSource = result.response.inferenceSource;
-  requireSource(actualSource, InferenceSource.IN_CLOUD);
+  const actualSource = requireSource(result.response.inferenceSource, InferenceSource.IN_CLOUD);
   return { output: parsePlan(result.response.text(), input), source: actualSource, elapsedMs: Math.round(performance.now() - started) };
 }

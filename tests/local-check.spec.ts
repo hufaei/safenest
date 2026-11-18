@@ -249,3 +249,124 @@ test('the product document blocks an actual SDK cloud attempt while allowing its
   expect(result.exampleWidth).toBeGreaterThan(0);
   expect(externalRequests).toBe(0);
 });
+
+test('the summary sends exactly the approved items and reorders the plan locally', async ({ page }) => {
+  await start(page);
+  const requests: unknown[] = [];
+  await page.route('https://firebasevertexai.googleapis.com/**', async route => {
+    const body = route.request().postDataJSON();
+    requests.push(body.contents[0].parts);
+    const output = { schemaVersion: 1, tasks: [
+      { ref: 'h2', roomType: 'BATHROOM', priority: 2, action: 'Check the floor grip.', reason: 'Grip may need attention.', supplies: [], assistance: 'SELF' },
+      { ref: 'h1', roomType: 'BATHROOM', priority: 2, action: 'Move the cable.', reason: 'Clear the walking area.', supplies: ['Cable clips'], assistance: 'SELF' },
+    ] };
+    await route.fulfill({ json: { candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify(output) }] }, finishReason: 'STOP' }] } });
+  });
+  await inspect(page);
+  await page.getByRole('button', { name: 'Keep', exact: true }).click();
+  await page.getByRole('button', { name: 'Add another room' }).click();
+  await page.getByLabel('Room photo').setInputFiles(await photo(page));
+  await page.getByRole('button', { name: 'Add a missed item' }).click();
+  await page.getByLabel('Item category').selectOption('POSSIBLE_SLIP');
+  await page.getByRole('button', { name: 'Add to my list' }).click();
+  await page.getByRole('button', { name: 'View my summary' }).click();
+  await page.getByRole('button', { name: 'Review cloud input' }).click();
+  const preview = page.getByRole('region', { name: 'Review cloud input' });
+  await expect(preview).toContainText('Cable in a walking area');
+  await expect(preview).toContainText('Check floor grip');
+  await preview.getByText('Exact cloud input', { exact: true }).click();
+  const approvedInput = JSON.parse(await preview.locator('pre').innerText());
+  expect(approvedInput).toEqual({ schemaVersion: 1, hazards: [
+    { ref: 'h1', roomType: 'BATHROOM', hazardCode: 'CABLE_TRIP' },
+    { ref: 'h2', roomType: 'BATHROOM', hazardCode: 'POSSIBLE_SLIP' },
+  ] });
+  expect(requests).toEqual([]);
+  await preview.getByRole('button', { name: 'Confirm and generate plan' }).evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+  const actions = page.getByRole('list', { name: 'Recommended actions' }).getByRole('listitem');
+  await expect(actions).toHaveCount(2);
+  await expect(actions.nth(0)).toContainText('Bathroom 2');
+  await expect(actions.nth(1)).toContainText('Bathroom 1');
+  expect(requests).toEqual([[{ text: expect.any(String) }, { text: expect.any(String) }]]);
+  const [, input] = requests[0] as { text: string }[];
+  expect(JSON.parse(input.text)).toEqual(approvedInput);
+  await page.getByRole('button', { name: 'Preview what would be shared' }).click();
+  const sharing = page.getByRole('region', { name: 'Sharing preview' });
+  await expect(sharing).toContainText('Move the cable.');
+  await page.getByLabel('Moving around at night').check();
+  await expect(sharing).toHaveCount(0);
+  await expect(actions.nth(0)).toContainText('Move the cable.');
+  expect(requests).toHaveLength(1);
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Bathroom 1' }) }).getByRole('button', { name: 'Edit room' }).click();
+  await page.getByRole('button', { name: 'Check later', exact: true }).click();
+  await page.getByRole('button', { name: 'View my summary' }).click();
+  await expect(actions).toHaveCount(0);
+});
+
+test('the confirmation panel can cancel during App Check and keep the review', async ({ page }) => {
+  await start(page);
+  let releaseAppCheck!: () => void;
+  let finishAppCheck!: () => void;
+  const holdAppCheck = new Promise<void>(resolve => { releaseAppCheck = resolve; });
+  const appCheckFinished = new Promise<void>(resolve => { finishAppCheck = resolve; });
+  let appCheckRequests = 0;
+  let modelRequests = 0;
+  await page.route('https://content-firebaseappcheck.googleapis.com/**', async route => {
+    appCheckRequests++;
+    await holdAppCheck;
+    const payload = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url');
+    try { await route.fulfill({ json: { token: `synthetic.${payload}.signature`, ttl: '3600s' } }); }
+    finally { finishAppCheck(); }
+  });
+  await page.route('https://firebasevertexai.googleapis.com/**', route => {
+    modelRequests++;
+    return route.abort();
+  });
+  await inspect(page);
+  await page.getByRole('button', { name: 'Keep', exact: true }).click();
+  await page.getByRole('button', { name: 'View my summary' }).click();
+  const reviewCloudInput = page.getByRole('button', { name: 'Review cloud input' });
+  await reviewCloudInput.click();
+  const preview = page.getByRole('region', { name: 'Review cloud input' });
+  try {
+    await preview.getByRole('button', { name: 'Confirm and generate plan' }).click();
+    await expect.poll(() => appCheckRequests).toBe(1);
+    const cancel = preview.getByRole('button', { name: 'Cancel plan request' });
+    await expect(cancel).toBeEnabled({ timeout: 1500 });
+    await cancel.click();
+    await expect(page.locator('iframe')).toHaveCount(0);
+  } finally { releaseAppCheck(); }
+  await appCheckFinished;
+  await expect(preview).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Improvement plan' }).getByRole('alert')).toHaveCount(0);
+  await expect(page.getByText(/^1 item kept for attention/)).toBeVisible();
+  await expect(reviewCloudInput).toBeFocused();
+  expect(modelRequests).toBe(0);
+});
+
+test('the six-item selector distinguishes kept items with the same category in the same room', async ({ page }) => {
+  await start(page);
+  await inspect(page);
+  await page.getByRole('button', { name: 'Keep', exact: true }).click();
+  for (const code of ['CABLE_TRIP', 'RUG_TRIP', 'BLOCKED_PATH', 'POSSIBLE_SLIP', 'POOR_LIGHTING', 'SUPPORT_CHECK']) {
+    await page.getByRole('button', { name: 'Add a missed item' }).click();
+    await page.getByLabel('Item category').selectOption(code);
+    await page.getByRole('button', { name: 'Add to my list' }).click();
+  }
+  await page.getByRole('button', { name: 'View my summary' }).click();
+  const choices = page.getByRole('group', { name: 'Choose up to six kept items for this plan' });
+  await expect(choices.getByRole('checkbox')).toHaveCount(7);
+  await expect(page.getByRole('button', { name: 'Review cloud input' })).toBeDisabled();
+  const manual = choices.getByRole('checkbox', { name: /Cable in a walking area.*Added by you/ });
+  const suggested = choices.getByRole('checkbox', { name: /Cable in a walking area.*A cable crosses the walking area/ });
+  await expect(manual).toBeVisible({ timeout: 1500 });
+  await suggested.check();
+  for (const name of ['Rug or mat to check', 'Blocked walking path', 'Check floor grip', 'Check lighting', 'Check support']) {
+    await choices.getByRole('checkbox', { name: new RegExp(name) }).check();
+  }
+  await expect(manual).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Review cloud input' })).toBeEnabled();
+  await expect(page.locator('iframe')).toHaveCount(0);
+});

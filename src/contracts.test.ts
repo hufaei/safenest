@@ -123,6 +123,20 @@ describe('bounded model output', () => {
     expect(parsePlan(JSON.stringify({ schemaVersion: 1, tasks: [task] }), cloudInput(confirmed)))
       .toEqual({ schemaVersion: 1, tasks: [task] });
   });
+  it('requires a professional check for the confirmed support item', () => {
+    const supportInput = cloudInput([{ ...confirmed[0], hazardCode: 'SUPPORT_CHECK' }]);
+    const support = { ...task, action: 'Ask about the stability of the support.', reason: 'The support needs an on-site check.', supplies: [] };
+    expect(() => parsePlan(JSON.stringify({ schemaVersion: 1, tasks: [support] }), supportInput)).toThrow();
+    const professional = { ...support, assistance: 'PROFESSIONAL_CHECK' };
+    expect(parsePlan(JSON.stringify({ schemaVersion: 1, tasks: [professional] }), supportInput).tasks).toEqual([professional]);
+  });
+  it.each([
+    ['action', { action: 'Order clips at https://example.invalid/shop.' }],
+    ['reason', { reason: 'See [this shop](https://example.invalid) for clips.' }],
+    ['supplies', { supplies: ['store.example.invalid/clips'] }],
+  ])('rejects links in cloud task %s', (_field, change) => {
+    expect(() => parsePlan(JSON.stringify({ schemaVersion: 1, tasks: [{ ...task, ...change }] }), input)).toThrow();
+  });
   it('accepts a full six-item plan in model order while preserving every source and room', () => {
     const hazards = Array.from({ length: 6 }, (_, i) => ({ ref: `h${i}`.padEnd(32, 'x'),
       roomType: i % 2 ? 'BATHROOM' : 'HALLWAY', hazardCode: 'CABLE_TRIP' }));
