@@ -3,6 +3,7 @@ import { boardEnabled, boardUrl } from './board-links';
 import { recentBoardId, useBoardPublication } from './board-publish';
 import { HAZARD_CODES, type HazardCode, type RoomType } from './contracts';
 import { inspectPhoto, isDeviceSupported, prepareDevice } from './device';
+import { cloudEnabled } from './firebase-config';
 import { preparePhoto } from './image';
 import { createImprovementPlanStore } from './improvement-plan';
 import { createLocalCheckStore, type LocalCheckState, type LocalObservation, type LocalRoom, type ReviewStatus } from './local-check';
@@ -181,7 +182,7 @@ export default function LocalCheck() {
             </article>)}</div>
             <Panel><h2>Anything to keep in mind? <span className="check-optional">Optional</span></h2><p>These preferences stay local and help order actions of equal priority.</p><div className="check-needs">{(['NIGHT_WALKING', 'MOBILITY_AID'] as const).map(need => <label key={need}><input type="checkbox" checked={state.needs.includes(need)} onChange={event => store.setNeeds(event.target.checked ? [...state.needs, need] : state.needs.filter(n => n !== need))} />{need === 'NIGHT_WALKING' ? 'Moving around at night' : 'Using a walking aid'}</label>)}</div></Panel>
             <ImprovementPlan planner={planner} publication={publication} rooms={state.rooms} titles={titles}
-              enabled={import.meta.env.DEV && import.meta.env.VITE_P0_CLOUD_ENABLED === 'true'}
+              enabled={cloudEnabled}
               roomLabel={id => {
                 const sourceRoom = state.rooms.find(candidate => candidate.id === id);
                 return sourceRoom ? roomName(sourceRoom, state.rooms) : 'Room';
@@ -224,7 +225,10 @@ export default function LocalCheck() {
         </>}
         {state.rooms.length === 0 && state.photosUnlocked && <button onClick={addRoom}>Add a room</button>}
       </>}
-      <footer className="check-footer"><p>Your work stays in this tab. Reloading or leaving may lose it.</p><span>Private development preview</span></footer>
+      <footer className="check-footer">
+        <p>Your work stays in this tab. Reloading or leaving may lose it.</p>
+        {import.meta.env.DEV && <span>Private development preview</span>}
+      </footer>
     </main>
   </div>;
 }

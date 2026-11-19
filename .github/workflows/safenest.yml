@@ -1,0 +1,125 @@
+name: SafeNest CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main, codex/p4-hosting-ci]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Firebase Hosting destination
+        required: true
+        type: choice
+        options: [preview, live]
+        default: preview
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:browser
+      - run: npm run test:hosted
+      - run: npm run test:sdk
+      - run: npm run test:rules
+      - run: npm run test:board
+
+  deploy:
+    needs: verify
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/codex/p4-hosting-ci' &&
+      vars.FIREBASE_PREVIEW_BRANCH_DEPLOY == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency: safenest-hosting-deploy
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DEPLOY_TARGET: ${{ github.event_name == 'push' && 'preview' || inputs.target }}
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      FIREBASE_PREVIEW_SITE_ID: ${{ vars.FIREBASE_PREVIEW_SITE_ID }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      VITE_FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      VITE_FIREBASE_APP_ID: ${{ vars.FIREBASE_WEB_APP_ID }}
+      VITE_FIREBASE_API_KEY: ${{ vars.FIREBASE_WEB_API_KEY }}
+      VITE_RECAPTCHA_ENTERPRISE_SITE_KEY: ${{ vars.RECAPTCHA_ENTERPRISE_SITE_KEY }}
+      VITE_P0_CLOUD_ENABLED: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - name: Select the Hosting site
+        env:
+          LIVE_SITE: ${{ vars.FIREBASE_HOSTING_SITE_ID }}
+        run: |
+          : "${LIVE_SITE:?Set FIREBASE_HOSTING_SITE_ID}"
+          site="$LIVE_SITE"
+          if [ "$DEPLOY_TARGET" = "preview" ]; then
+            : "${FIREBASE_PREVIEW_SITE_ID:?Set FIREBASE_PREVIEW_SITE_ID}"
+            if [ "$FIREBASE_PREVIEW_SITE_ID" = "$LIVE_SITE" ]; then
+              echo "Preview and live require different Hosting sites." >&2
+              exit 1
+            fi
+            site="$FIREBASE_PREVIEW_SITE_ID"
+          fi
+          node scripts/prepare-hosting.mjs "$site" >> "$GITHUB_ENV"
+      - name: Build for the selected Firebase project
+        run: |
+          : "${FIREBASE_PROJECT_ID:?Set FIREBASE_PROJECT_ID}"
+          : "${GCP_WORKLOAD_IDENTITY_PROVIDER:?Set GCP_WORKLOAD_IDENTITY_PROVIDER}"
+          : "${GCP_DEPLOY_SERVICE_ACCOUNT:?Set GCP_DEPLOY_SERVICE_ACCOUNT}"
+          : "${VITE_FIREBASE_APP_ID:?Set FIREBASE_WEB_APP_ID}"
+          : "${VITE_FIREBASE_API_KEY:?Set FIREBASE_WEB_API_KEY}"
+          : "${VITE_RECAPTCHA_ENTERPRISE_SITE_KEY:?Set RECAPTCHA_ENTERPRISE_SITE_KEY}"
+          npm ci
+          npm run build
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ env.FIREBASE_PROJECT_ID }}
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - name: Deploy the preview site
+        if: env.DEPLOY_TARGET == 'preview'
+        run: |
+          set -o pipefail
+          npx --yes firebase-tools@15.36.0 hosting:sites:list \
+            --project "$FIREBASE_PROJECT_ID" --non-interactive --json |
+            node --input-type=module -e '
+              import { readFileSync } from "node:fs";
+              const { status, result } = JSON.parse(readFileSync(0, "utf8"));
+              const preview = process.env.FIREBASE_PREVIEW_SITE_ID;
+              const site = result?.sites?.find(item => item.name?.endsWith("/sites/" + preview));
+              if (status !== "success" || site?.type !== "USER_SITE") {
+                throw new Error("The selected preview must be a secondary Hosting site in this project.");
+              }
+            '
+          npx --yes firebase-tools@15.36.0 deploy --only hosting \
+            --config .firebase.hosting.generated.json --project "$FIREBASE_PROJECT_ID" --non-interactive
+      - name: Deploy Firestore rules and live Hosting
+        if: github.event_name == 'workflow_dispatch' && env.DEPLOY_TARGET == 'live'
+        run: |
+          npx --yes firebase-tools@15.36.0 deploy --only firestore:rules,hosting \
+            --config .firebase.hosting.generated.json --project "$FIREBASE_PROJECT_ID" --non-interactive

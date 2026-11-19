@@ -1,5 +1,7 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { getToken, initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from 'firebase/app-check';
+import { CustomProvider, getToken, initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from 'firebase/app-check';
+import { requestAppCheckToken } from './app-check-bridge';
+import { firebaseConfig, hasFirebaseConfig, hostedServices, privateDev } from './firebase-config';
 
 declare const __SAFENEST_APPCHECK_DEBUG_TOKEN__: string;
 
@@ -7,27 +9,39 @@ let app: FirebaseApp | undefined;
 let appCheck: AppCheck | undefined;
 
 export function firebaseApp() {
-  if (app) return app;
-  const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
-  const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
-  const appId = import.meta.env.VITE_FIREBASE_APP_ID;
-  if (!apiKey || !projectId || !appId) throw new Error('Firebase configuration is missing.');
-  if (!import.meta.env.DEV || !['localhost', '127.0.0.1'].includes(location.hostname)) {
-    throw new Error('P0 supports private localhost development only.');
+  if (!hasFirebaseConfig) throw new Error('Firebase configuration is missing.');
+  if (import.meta.env.DEV && !privateDev) {
+    throw new Error('Development Firebase configuration requires localhost.');
   }
-  app = initializeApp({ apiKey, projectId, appId });
-  // A private non-VITE config may supply a fixed dev token; builds always receive an empty value.
-  (self as typeof self & { FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean | string }).FIREBASE_APPCHECK_DEBUG_TOKEN =
-    __SAFENEST_APPCHECK_DEBUG_TOKEN__ || true;
-  appCheck = initializeAppCheck(app, {
-    provider: new ReCaptchaEnterpriseProvider('unused-in-local-debug-mode'),
-    isTokenAutoRefreshEnabled: false,
+  return app ??= initializeApp(firebaseConfig);
+}
+
+function firebaseAppWithAppCheck() {
+  if (!privateDev && !hostedServices) throw new Error('App Check configuration is missing.');
+  const configuredApp = firebaseApp();
+  if (privateDev) {
+    // A private non-VITE config may supply a fixed dev token; builds always receive an empty value.
+    (self as typeof self & { FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean | string }).FIREBASE_APPCHECK_DEBUG_TOKEN =
+      __SAFENEST_APPCHECK_DEBUG_TOKEN__ || true;
+  }
+  appCheck ??= initializeAppCheck(configuredApp, {
+    provider: hostedServices
+      ? new CustomProvider({ getToken: requestAppCheckToken })
+      : new ReCaptchaEnterpriseProvider('unused-in-local-debug-mode'),
+    isTokenAutoRefreshEnabled: hostedServices,
   });
-  return app;
+  return configuredApp;
+}
+
+export async function firebaseAppForCloud() {
+  const configuredApp = firebaseAppWithAppCheck();
+  if (hostedServices && appCheck) await getToken(appCheck);
+  return configuredApp;
 }
 
 export async function checkAppCheck() {
-  firebaseApp();
+  if (!privateDev) throw new Error('The App Check probe requires localhost development.');
+  firebaseAppWithAppCheck();
   if (!appCheck) throw new Error('App Check is not initialized.');
   const result = await getToken(appCheck, false);
   const payload = JSON.parse(atob(result.token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { exp?: number };

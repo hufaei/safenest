@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:browser": "playwright test",
+    "test:hosted": "playwright test --config playwright.hosted.config.ts",
     "test:rules": "npx --yes firebase-tools@15.36.0 emulators:exec --project demo-safenest --only firestore \"node --test --test-concurrency=1 tests/firestore/*.test.mjs\"",
     "test:board": "npx --yes firebase-tools@15.36.0 emulators:exec --project demo-safenest --only auth,firestore \"SAFENEST_TEST_BOARD=1 playwright test tests/family-board.spec.ts\"",
     "emulators:start": "npx --yes firebase-tools@15.36.0 emulators:start --project demo-safenest --only auth,firestore",

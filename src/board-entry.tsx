@@ -3,6 +3,7 @@ import { validateSharedTasks } from './board-contract';
 import { boardEnabled, connectBoard, isBoardId } from './board-client';
 import { publicationNonceShape } from './board-links';
 import { allocateBoardId, BoardDeletedError } from './board-repository';
+import { hostedAppOrigin } from './firebase-config';
 import FamilyBoard from './FamilyBoard';
 import './style.css';
 import './check.css';
@@ -38,7 +39,11 @@ async function acceptPublication(nonce: string, previousId: string | null) {
 }
 
 if (window.parent === window) {
-  createRoot(document.getElementById('root')!).render(<FamilyBoard />);
+  if (hostedAppOrigin && location.origin !== hostedAppOrigin) {
+    location.replace(new URL(`/board.html${location.search}${location.hash}`, hostedAppOrigin).href);
+  } else {
+    createRoot(document.getElementById('root')!).render(<FamilyBoard />);
+  }
 } else if (boardEnabled) {
   const hash = new URLSearchParams(location.hash.slice(1));
   const nonce = hash.get('publish');

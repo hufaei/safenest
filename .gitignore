@@ -9,3 +9,5 @@ playwright-report/
 output/
 firebase-debug.log*
 firestore-debug.log*
+gha-creds-*.json
+.firebase.hosting.generated.json

@@ -1,14 +1,15 @@
 import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode, InferenceSource, type HybridParams } from 'firebase/ai';
-import { firebaseApp } from './firebase';
+import { firebaseAppForCloud } from './firebase';
+import { cloudEnabled } from './firebase-config';
 import { parsePlan, PLAN_SCHEMA, requireSource, validateCloudInput, type CloudPlanInput } from './contracts';
 
 export const CLOUD_MODEL = 'gemini-3.5-flash-lite';
-export const cloudEnabled = import.meta.env.VITE_P0_CLOUD_ENABLED === 'true';
+export { cloudEnabled } from './firebase-config';
 
 export async function generateCloudPlan(untrustedInput: CloudPlanInput) {
   if (!cloudEnabled) throw new Error('The cloud eligibility and quota review is pending.');
   const input = validateCloudInput(untrustedInput);
-  const model = getGenerativeModel(getAI(firebaseApp(), { backend: new GoogleAIBackend() }), {
+  const model = getGenerativeModel(getAI(await firebaseAppForCloud(), { backend: new GoogleAIBackend() }), {
     mode: InferenceMode.ONLY_IN_CLOUD,
     inCloudParams: {
       model: CLOUD_MODEL,
