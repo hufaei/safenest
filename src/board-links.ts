@@ -1,5 +1,7 @@
-export const boardEnabled = import.meta.env.DEV && import.meta.env.VITE_P3_EMULATOR === 'true'
-  && ['127.0.0.1', 'localhost'].includes(location.hostname);
+import { hostedServices, privateDev } from './firebase-config';
+
+export const boardEmulatorEnabled = privateDev && import.meta.env.VITE_P3_EMULATOR === 'true';
+export const boardEnabled = boardEmulatorEnabled || hostedServices;
 
 const uuidShape = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const boardIdShape = new RegExp(`^[A-Za-z0-9]{1,128}_${uuidShape}$`);

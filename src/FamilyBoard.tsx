@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { Timestamp } from 'firebase/firestore';
 import { boardEnabled, boardUrl, connectBoard, isBoardId } from './board-client';
+import { hostedServices } from './firebase-config';
 import type { BoardInvite, BoardMember, BoardRecord, BoardTask, InviteProof, TaskStatus } from './board-repository';
 import HouseMark from './HouseMark';
 import SharedTaskDetails from './SharedTaskDetails';
@@ -374,6 +375,7 @@ export default function FamilyBoard() {
           <h2>This link couldn’t be opened.</h2>
           <p>{inviteHelp}</p>
         </section>}
+      {hostedServices && <p className="check-small">This site is protected by reCAPTCHA.</p>}
     </main>
   </div>;
 }

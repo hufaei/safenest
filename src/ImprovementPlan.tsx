@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { projectSharedTasks } from './board-contract';
 import { boardEnabled, boardUrl } from './board-links';
+import { hostedServices } from './firebase-config';
 import type { useBoardPublication } from './board-publish';
 import type { HazardCode } from './contracts';
 import { confirmedPlanItems, type createImprovementPlanStore, type PlanAction } from './improvement-plan';
@@ -90,6 +91,7 @@ export default function ImprovementPlan({ planner, publication, rooms, enabled, 
     )}</ol>
     <div className="check-share-footer" ref={publicationFooter}>
       {publicationOutcome}
+      {hostedServices && !sharingPublished && <p className="check-small">This site is protected by reCAPTCHA.</p>}
       {publishState.status === 'sending' && <p role="status">Waiting for server confirmation…</p>}
       {publishState.status === 'retry' && <p className="check-error" role="alert">
         Publication hasn’t been confirmed. Retry to check the same board and publish this list if needed.
@@ -143,6 +145,7 @@ export default function ImprovementPlan({ planner, publication, rooms, enabled, 
       <ul>{preview.items.map(item => <li key={item.observationId}>{roomLabel(item.roomId)} · {titles[item.hazardCode]}</li>)}</ul>
       <details className="check-details"><summary>Exact cloud input</summary><pre>{JSON.stringify(preview.input, null, 2)}</pre></details>
       <p className="check-small">Google may use free-tier content to improve its products and may have people review it.</p>
+      {hostedServices && <p className="check-small">This site is protected by reCAPTCHA.</p>}
       <div className="check-plan-actions">
         <button disabled={busy} onClick={() => void planner.generate()}>Confirm and generate plan</button>
         <button className="check-secondary" onClick={() => {
