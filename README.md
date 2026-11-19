@@ -107,7 +107,7 @@ This sends two non-sensitive Firebase SDK probes in separate clean browser conte
 4. Grant the deployer Firebase Hosting Admin and API Keys Viewer. Live rules deployment also needs Firebase Rules Admin, Service Usage Consumer and `datastore.databases.getMetadata` on the target project. [Hosting IAM roles](https://firebase.google.com/docs/projects/iam/roles-predefined-product#firebase-hosting-roles)
 5. In **Actions → SafeNest CI/CD → Run workflow**, choose `preview` to deploy to the separate Hosting site, or choose `live` to deploy Firestore rules and the public product site. Both sites have stable public URLs and use the configured Firebase backend. Use public sample photos and synthetic tasks for acceptance. The hosted desktop needs compatible Chrome for local photo review. Invited family members can use the Board without the on-device model.
 
-The Spark preview was validated on November 19, 2026 with real desktop Chrome and a phone, from local photo review through synchronized Board tasks. That deployment ran through the Firebase CLI. The GitHub Actions deploy job still needs its own live run. See the [hosted preview record](docs/开发设计.md#托管预览实测).
+The Spark preview was validated on November 19, 2026 with real desktop Chrome and a phone, from local photo review through synchronized Board tasks. The preview was first deployed through the Firebase CLI and subsequently redeployed through GitHub Actions using short-lived OIDC credentials. [Hosted preview record](docs/开发设计.md#托管预览实测) · [Verified GitHub Actions run](https://github.com/hufaei/safenest/actions/runs/44502900696)
 
 ## Code and limits
 
