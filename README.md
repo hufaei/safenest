@@ -1,14 +1,21 @@
 # SafeNest
 
-SafeNest is an English web app in development for families supporting older adults and adults with limited mobility. The intended flow is local photo review, a cloud plan from confirmed generic hazards, then family collaboration. See the [product design](docs/项目设计.md).
+SafeNest helps families support older adults and people with limited mobility at home. Check a room photo, decide what needs a closer look, and share a short action plan with the people who can help.
 
-The private preview at `/check.html` supports **P1 local photo review**, **P2 improvement planning**, and an optional **P3 Family Board** backed by the local Firebase emulators. Review up to four bathroom or hallway rooms, then choose which kept items to use for a cloud plan. The draft lives in the current tab. Explicit publication copies the shared tasks to the board. See the [development design](docs/开发设计.md).
+[Try SafeNest](https://safenest-hybrid-62eff.web.app/check.html)
 
-Real local checks have both succeeded and failed. Model output stability and real-human first use remain open acceptance items. See the [P1 validation record](docs/P1验证记录.md) for sample errors, recovery evidence and limits.
+## Try the walkthrough
 
-P0 is closed with a bounded v1 contract, reviewed bathroom/hallway samples, one Spark free cloud plan, and server rejection of missing/invalid App Check tokens. The author accepted skipping fresh offline evidence after the model switch. Sample review found factual errors and omissions; model findings require human review and are not a safety assessment. The [P0 evidence record](docs/P0验证记录.md) records those historical checks, limits and accepted exception.
+1. Open SafeNest in a supported desktop Chrome browser. Choose **Try an example** and select the bathroom or hallway photo. First-use model setup can take time.
+2. Select **Check this photo**, then review the suggestions. Use **Keep**, **Not relevant**, or **Check later**, or add something the model missed. Confirm findings in person before acting.
+3. Open **View my summary** and choose **Review cloud input**. The plan request uses room types, item categories, and temporary item references after you confirm. Photos stay on your device.
+4. Preview the tasks you want to share and publish them to **Family Board**. Create an invite and open it in Chrome on another device to join, claim a task, and mark it done.
 
-## Run the private preview
+Firebase AI Logic runs the photo check on-device in Chrome and generates the improvement plan in the cloud after confirmation. Family Board uses Firebase Authentication and Firestore to synchronize the tasks you publish. Joining a board on a phone does not require the on-device photo model.
+
+See the [product design](docs/项目设计.md) and [development design](docs/开发设计.md) for the full workflow. The [P0 validation record](docs/P0验证记录.md) covers hybrid inference and App Check, and the [P1 validation record](docs/P1验证记录.md) covers local model failures, recovery, and sample limitations.
+
+## Run locally
 
 Use Node **24.12.0** (pinned in `.nvmrc`); the installed Firebase AI package requires Node 24.12.0 or newer. With nvm installed:
 
@@ -25,7 +32,7 @@ From this repository root, copy `.env.example` to `.env.local` if the latter doe
 npm run dev
 ```
 
-Open [the lab on localhost](http://127.0.0.1:5173/). Use the same origin and Chrome profile throughout manual testing. This workflow uses no Firebase/gcloud CLI identity or default project.
+Open [the room check on localhost](http://127.0.0.1:5173/check.html). Use the same origin and Chrome profile throughout manual testing. This workflow uses no Firebase/gcloud CLI identity or default project.
 
 - `/check.html`: start a room check, wait for local preparation, add a photo or example, then review with **Keep / Not relevant / Check later**. Add a missed item, check another room or select **View my summary**. With the cloud gate enabled, select up to six kept items when needed, choose **Review cloud input**, then **Confirm and generate plan**. Use **Cancel plan request** to leave generation and keep the room review. Work lives in this tab and may be lost on reload or leaving. Photo input stays locked until the synthetic image probe passes.
 - `/local.html`: the preserved P0 probe: user-triggered SDK preparation, a synthetic image probe, then authorized JPEG/PNG input. Every inference uses Firebase AI Logic `ONLY_ON_DEVICE`; the document's CSP blocks cloud model connections.
@@ -102,7 +109,7 @@ This sends two non-sensitive Firebase SDK probes in separate clean browser conte
 [SafeNest CI/CD](.github/workflows/safenest.yml) verifies pull requests and pushes to `main` and `codex/p4-hosting-ci`. Set the repository variable `FIREBASE_PREVIEW_BRANCH_DEPLOY` to `true` to deploy pushes on `codex/p4-hosting-ci` to the preview after verification. The preview job checks that the target is a secondary Hosting site in the selected Firebase project. Manual deployment from `main` is a separate workflow trigger.
 
 1. In the target Spark project, provision the default Hosting site, a separate preview Hosting site and a Firestore database. Enable anonymous Authentication, verify Firebase AI Logic eligibility and quota, and apply the checked-in Firestore rules before testing. Each Hosting site provides two included domains. The product uses `SITE_ID.web.app` and the verifier uses `SITE_ID.firebaseapp.com`. Register the Firebase Web app with a score-based reCAPTCHA Enterprise key and allow each verifier hostname on that key. Verify App Check on the preview and enforce it for Firebase AI Logic and Cloud Firestore before public release. [Hosting sites](https://firebase.google.com/docs/hosting/multisites) · [App Check setup](https://firebase.google.com/docs/app-check/web/recaptcha-enterprise-provider) · [App Check enforcement](https://firebase.google.com/docs/app-check/enable-enforcement)
-2. Define Actions repository variables `FIREBASE_PROJECT_ID`, `FIREBASE_WEB_APP_ID`, `FIREBASE_WEB_API_KEY`, and `RECAPTCHA_ENTERPRISE_SITE_KEY` for that app. Set `FIREBASE_HOSTING_SITE_ID` and `FIREBASE_PREVIEW_SITE_ID` to the two distinct Hosting site IDs shown in Firebase. The workflow derives the app and verifier origins from the selected site ID.
+2. Add `FIREBASE_WEB_API_KEY` as an Actions repository secret so GitHub masks it in deployment logs. Define Actions repository variables `FIREBASE_PROJECT_ID`, `FIREBASE_WEB_APP_ID`, and `RECAPTCHA_ENTERPRISE_SITE_KEY` for that app. Set `FIREBASE_HOSTING_SITE_ID` and `FIREBASE_PREVIEW_SITE_ID` to the two distinct Hosting site IDs shown in Firebase. The workflow derives the app and verifier origins from the selected site ID.
 3. Set the Actions variables `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT` for keyless authentication. For branch preview deployment, restrict the provider to the numeric repository and owner IDs, `refs/heads/codex/p4-hosting-ci`, the `push` event, and this workflow's exact `workflow_ref`. Grant the federated identity Workload Identity User on the preview deployer service account. Configure separate trust for future deployments from `main`. [Google Cloud federation setup](https://cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)
 4. Grant the deployer Firebase Hosting Admin and API Keys Viewer. Live rules deployment also needs Firebase Rules Admin, Service Usage Consumer and `datastore.databases.getMetadata` on the target project. [Hosting IAM roles](https://firebase.google.com/docs/projects/iam/roles-predefined-product#firebase-hosting-roles)
 5. In **Actions → SafeNest CI/CD → Run workflow**, choose `preview` to deploy to the separate Hosting site, or choose `live` to deploy Firestore rules and the public product site. Both sites have stable public URLs and use the configured Firebase backend. Use public sample photos and synthetic tasks for acceptance. The hosted desktop needs compatible Chrome for local photo review. Invited family members can use the Board without the on-device model.
@@ -130,3 +137,7 @@ The two user-approved public-domain example photos are bundled as static assets,
 The **P0 v1 contract** retains six hazard categories and bounded local/cloud outputs. `POSSIBLE_SLIP`, `POOR_LIGHTING` and `SUPPORT_CHECK` require `NEEDS_CHECK`; contradictory certainty is rejected, never rewritten. `VISIBLE` describes an apparent feature, not a confirmed hazard. Steps and level changes are outside the automatic categories, and empty findings do not mean the room is safe. The [P0 record](docs/P0验证记录.md#p0-v1-数据协议与资源上限) explains the frozen engineering limits and sample review. These limits bound accepted data; the two samples do not establish model accuracy or capacity at every limit. Real household photographs and observation text must not be copied into evidence files; this trial retains screenshots of the reusable public-domain samples only.
 
 Firebase 13.3.0 restricts its Node Firestore gRPC dependency to an older vulnerable range. A scoped npm override pins that dependency to patched `@grpc/grpc-js` 1.14.7. The Firebase AI Logic version stays pinned. The P0 record contains the original finding and historical audit result. P3 exercised the override with the Firestore emulator. See the [P0 record](docs/P0验证记录.md).
+
+## License
+
+SafeNest source code is available under the [Apache License 2.0](LICENSE). See the [photo attribution record](public/examples/ATTRIBUTION.md) for the bundled example photos.
