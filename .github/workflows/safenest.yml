@@ -60,7 +60,6 @@ jobs:
       GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
       VITE_FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
       VITE_FIREBASE_APP_ID: ${{ vars.FIREBASE_WEB_APP_ID }}
-      VITE_FIREBASE_API_KEY: ${{ vars.FIREBASE_WEB_API_KEY }}
       VITE_RECAPTCHA_ENTERPRISE_SITE_KEY: ${{ vars.RECAPTCHA_ENTERPRISE_SITE_KEY }}
       VITE_P0_CLOUD_ENABLED: 'true'
     steps:
@@ -86,6 +85,8 @@ jobs:
           fi
           node scripts/prepare-hosting.mjs "$site" >> "$GITHUB_ENV"
       - name: Build for the selected Firebase project
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}
         run: |
           : "${FIREBASE_PROJECT_ID:?Set FIREBASE_PROJECT_ID}"
           : "${GCP_WORKLOAD_IDENTITY_PROVIDER:?Set GCP_WORKLOAD_IDENTITY_PROVIDER}"
